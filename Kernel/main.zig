@@ -1,15 +1,15 @@
 const std = @import("std");
 const boot = @import("boot_info");
 
-const diagnostics = @import("Runtime/diagnostics.zig");
 const serial = @import("Runtime/serial.zig");
+const diagnostics = @import("Runtime/diagnostics.zig");
 
 const gdt = @import("CPU/gdt.zig");
-const interrupts = @import("CPU/interrupts.zig");
-const lapic = @import("CPU/lapic.zig");
-const ioapic = @import("CPU/ioapic.zig");
 const pic = @import("CPU/pic.zig");
+const lapic = @import("CPU/lapic.zig");
 const timer = @import("CPU/timer.zig");
+const ioapic = @import("CPU/ioapic.zig");
+const interrupts = @import("CPU/interrupts.zig");
 
 const acpi = @import("ACPI/acpi.zig");
 const madt = @import("ACPI/madt.zig");

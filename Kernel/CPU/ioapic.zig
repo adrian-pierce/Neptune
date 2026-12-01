@@ -1,3 +1,4 @@
+const Spinlock = @import("spinlock.zig").Spinlock;
 const mmio = @import("../Memory/mmio.zig");
 const madt = @import("../ACPI/madt.zig");
 
@@ -9,6 +10,20 @@ const versionRegister = 0x01;
 const redirectionBase = 0x10;
 
 const interruptMask: u32 = 1 << 16;
+const activeLowBit: u32 = 1 << 13;
+const levelTriggeredBit: u32 = 1 << 15;
+
+var registerLock: Spinlock = .{};
+
+pub const Polarity = enum {
+    activeHigh,
+    activeLow,
+};
+
+pub const TriggerMode = enum {
+    edge,
+    level,
+};
 
 pub const Controller = struct {
     registers: mmio.Region,
@@ -27,10 +42,16 @@ pub const Controller = struct {
     }
 
     pub fn id(self: Controller) u8 {
+        registerLock.lock();
+        defer registerLock.unlock();
+    
         return @truncate(self.read(idRegister) >> 24 & 0xf);
     }
-
+    
     pub fn version(self: Controller) u8 {
+        registerLock.lock();
+        defer registerLock.unlock();
+    
         return @truncate(self.read(versionRegister));
     }
 
@@ -79,4 +100,72 @@ pub fn init(descriptors: []const madt.IOAPIC) !void {
 
 pub fn controllers() []const Controller {
     return controllerList[0..controllerCount];
+}
+
+const Redirection = struct {
+    controller: Controller,
+    register: u32,
+};
+
+fn findRedirection(gsi: u32) !Redirection {
+    if (!initialized) {
+        return error.NotInitialized;
+    }
+
+    for (controllers()) |controller| {
+        if (gsi >= controller.gsiBase and gsi - controller.gsiBase < controller.redirectionCount) {
+            const redirectionIndex = gsi - controller.gsiBase;
+
+            return .{
+                .controller = controller,
+                .register = redirectionBase + redirectionIndex * 2,
+            };
+        }
+    }
+
+    return error.GSINotFound;
+}
+
+pub fn configure(gsi: u32, vector: u8, destinationAPIC: u8, polarity: Polarity, trigger: TriggerMode) !void {
+    if (vector < 32 or vector == 255) {
+        return error.InvalidInterruptVector;
+    }
+
+    const route = try findRedirection(gsi);
+
+    registerLock.lock();
+    defer registerLock.unlock();
+    const controller = route.controller;
+    const register = route.register;
+
+    controller.write(register, controller.read(register) | interruptMask);
+    controller.write(register + 1, @as(u32, destinationAPIC) << 24);
+    var lowerEntry: u32 = @as(u32, vector) | interruptMask;
+
+    if (polarity == .activeLow) {
+        lowerEntry |= activeLowBit;
+    }
+
+    if (trigger == .level) {
+        lowerEntry |= levelTriggeredBit;
+    }
+
+    controller.write(register, lowerEntry);
+}
+
+pub fn setMasked(gsi: u32, masked: bool) !void {
+    const route = try findRedirection(gsi);
+
+    registerLock.lock();
+    defer registerLock.unlock();
+    const controller = route.controller;
+    var lowerEntry = controller.read(route.register);
+
+    if (masked) {
+        lowerEntry |= interruptMask;
+    } else {
+        lowerEntry &= ~interruptMask;
+    }
+
+    controller.write(route.register, lowerEntry);
 }

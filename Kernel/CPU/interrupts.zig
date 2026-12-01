@@ -19,6 +19,27 @@ pub fn register(vector: u8, handler: Handler) !void {
     handlers[vector] = handler;
 }
 
+pub fn allocateVector(handler: Handler) !u8 {
+    for (0x50..0xe0) |vectorIndex| {
+        if (handlers[vectorIndex] == null) {
+            const vector: u8 = @intCast(vectorIndex);
+            try register(vector, handler);
+
+            return vector;
+        }
+    }
+
+    return error.NoFreeInterruptVectors;
+}
+
+pub fn releaseUnpublishedVector(vector: u8) void {
+    if (vector < 0x50 or vector >= 0xe0) {
+        @panic("Invalid external interrupt vector");
+    }
+
+    handlers[vector] = null;
+}
+
 export fn interruptDispatch(vector: u64) callconv(.c) void {
     if (handlers[vector]) |handler| {
         handler();
@@ -49,8 +70,11 @@ fn InterruptStub(comptime vector: u8) type {
                 \\ cld
                 \\ movq %rsp, %rbx
                 \\ andq $-16, %rsp
+                \\ subq $512, %rsp
+                \\ fxsave64 (%rsp)
             ++ "\n" ++ std.fmt.comptimePrint("movq ${d}, %rdi\n", .{vector}) ++
                 \\ call interruptDispatch
+                \\ fxrstor64 (%rsp)
                 \\ movq %rbx, %rsp
                 \\ popq %r15
                 \\ popq %r14

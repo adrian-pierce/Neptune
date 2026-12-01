@@ -1,11 +1,11 @@
 all:
 	@clear
 	@mkdir -p _BUILD/EFI/BOOT
-	@zig build-exe -O ReleaseFast -fllvm -mno-red-zone -fno-stack-check -fno-stack-protector -target x86_64-uefi -fentry=EfiMain \
+	@zig build-exe -O ReleaseFast -mcpu baseline -fllvm -mno-red-zone -fno-stack-check -fno-stack-protector -target x86_64-uefi -fentry=EfiMain \
 		--dep boot_info -Mroot=Bootloader/main.zig -Mboot_info=Shared/BootInfo.zig \
 		-femit-bin=_BUILD/EFI/BOOT/BOOTX64.EFI
 
-	@zig build-obj -O ReleaseFast -fllvm -mno-red-zone -fno-stack-check -fno-stack-protector -target x86_64-freestanding -fPIC \
+	@zig build-obj -O ReleaseFast -mcpu baseline -fllvm -mno-red-zone -fno-stack-check -fno-stack-protector -target x86_64-freestanding -fPIC \
 		--dep boot_info -Mroot=Kernel/main.zig -Mboot_info=Shared/BootInfo.zig \
 		-femit-bin=_BUILD/neptune-kernel.o
 
