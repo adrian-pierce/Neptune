@@ -1,0 +1,50 @@
+const std = @import("std");
+const boot = @import("boot_info");
+
+const diagnostics = @import("Runtime/diagnostics.zig");
+const serial = @import("Runtime/serial.zig");
+
+const gdt = @import("CPU/gdt.zig");
+const interrupts = @import("CPU/interrupts.zig");
+const lapic = @import("CPU/lapic.zig");
+const ioapic = @import("CPU/ioapic.zig");
+const pic = @import("CPU/pic.zig");
+const timer = @import("CPU/timer.zig");
+
+const acpi = @import("ACPI/acpi.zig");
+const madt = @import("ACPI/madt.zig");
+
+const pmm = @import("Memory/pmm.zig");
+const vmm = @import("Memory/vmm.zig");
+
+pub const panic = std.debug.FullPanic(diagnostics.panic);
+
+comptime {
+    _ = @import("Runtime/memory.zig");
+}
+
+export fn kernelMain(info: *const boot.BootInfo, memory: *const boot.BootMemory) callconv(.c) noreturn {
+    interrupts.disable();
+    serial.init();
+    gdt.init(memory.stackBase + memory.stackSize);
+    interrupts.init();
+
+    diagnostics.require(pmm.init(info, memory), "PMM");
+    diagnostics.require(vmm.init(memory), "VMM");
+    initPlatform(info, memory);
+
+    interrupts.enable();
+    serial.write("Welcome to Neptune!\n");
+
+    while (true) asm volatile ("hlt");
+}
+
+fn initPlatform(info: *const boot.BootInfo, memory: *const boot.BootMemory) void {
+    diagnostics.require(acpi.init(info, memory), "ACPI");
+    diagnostics.require(madt.init(), "MADT");
+
+    if (madt.legacyPIC) pic.disable();
+    diagnostics.require(lapic.init(madt.localAPICAddress), "Local APIC");
+    diagnostics.require(ioapic.init(madt.ioapics()), "I/O APIC");
+    diagnostics.require(timer.init(1000), "Timer");
+}
