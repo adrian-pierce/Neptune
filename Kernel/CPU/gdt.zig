@@ -4,7 +4,7 @@ pub const userData: u16 = 0x1b;
 pub const userCode: u16 = 0x23;
 pub const tssSelector: u16 = 0x28;
 
-const TSS = packed struct {
+pub const TSS = packed struct {
     reserved0: u32 = 0,
 
     rsp0: u64 = 0,
@@ -26,52 +26,63 @@ const TSS = packed struct {
     ioMapBase: u16 = 104,
 };
 
-var taskState: TSS align(16) = .{};
-var doubleFaultStack: [16384]u8 align(16) = undefined;
-
 const DescriptorPointer = packed struct(u80) {
     limit: u16,
     base: u64,
 };
 
-var descriptorTable: [7]u64 align(16) = .{
-    0x0000000000000000,
-    0x00af9a000000ffff,
-    0x00cf92000000ffff,
-    0x00cff2000000ffff,
-    0x00affa000000ffff,
-    0,
-    0,
+pub const DescriptorState = struct {
+    taskState: TSS align(16) = .{},
+    doubleFaultStack: [16384]u8 align(16) = undefined,
+
+    descriptorTable: [7]u64 align(16) = .{
+        0x0000000000000000,
+        0x00af9a000000ffff,
+        0x00cf92000000ffff,
+        0x00cff2000000ffff,
+        0x00affa000000ffff,
+        0,
+        0,
+    },
 };
 
-fn installTSSDescriptor() void {
-    const baseAddress: u64 = @intFromPtr(&taskState);
-    const limit: u64 = @bitSizeOf(TSS) / 8 - 1;
-
-    descriptorTable[5] = (limit & 0xffff) | ((baseAddress & 0xffffff) << 16) | (@as(u64, 0x89) << 40) | (((limit >> 16) & 0xf) << 48) | (((baseAddress >> 24) & 0xff) << 56);
-    descriptorTable[6] = baseAddress >> 32;
+comptime {
+    if (@bitSizeOf(TSS) != 832) {
+        @compileError("Invalid x86-64 TSS layout");
+    }
 }
 
-pub fn init(kernelStackTop: u64) void {
-    setKernelStack(kernelStackTop);
-    taskState.ist1 = @intFromPtr(&doubleFaultStack) + doubleFaultStack.len;
-    installTSSDescriptor();
+fn installTSSDescriptor(state: *DescriptorState) void {
+    const baseAddress: u64 = @intFromPtr(&state.taskState);
+    const limit: u64 = @bitSizeOf(TSS) / 8 - 1;
 
-    const descriptorPointer = DescriptorPointer{
-        .limit = @sizeOf(@TypeOf(descriptorTable)) - 1,
-        .base = @intFromPtr(&descriptorTable),
+    state.descriptorTable[5] = (limit & 0xffff) | ((baseAddress & 0xffffff) << 16) | (@as(u64, 0x89) << 40) | (((limit >> 16) & 0xf) << 48) | (((baseAddress >> 24) & 0xff) << 56);
+    state.descriptorTable[6] = baseAddress >> 32;
+}
+
+pub fn init(state: *DescriptorState, kernelStackTop: u64) void {
+    setKernelStack(state, kernelStackTop);
+    state.taskState.ist1 = @intFromPtr(&state.doubleFaultStack) + state.doubleFaultStack.len;
+
+    installTSSDescriptor(state);
+
+    const descriptorPointer = DescriptorPointer {
+        .limit = @sizeOf(@TypeOf(state.descriptorTable)) - 1,
+        .base = @intFromPtr(&state.descriptorTable),
     };
 
     asm volatile ("lgdt (%[pointer])"
         :
         : [pointer] "r" (&descriptorPointer),
-        : .{ .memory = true });
+        : .{ .memory = true }
+    );
 
     reloadSegments();
     asm volatile ("ltr %%ax"
         :
         : [selector] "{ax}" (tssSelector),
-        : .{ .memory = true });
+        : .{ .memory = true }
+    );
 }
 
 fn reloadSegments() void {
@@ -91,6 +102,6 @@ fn reloadSegments() void {
         ::: .{ .rax = true, .memory = true });
 }
 
-pub fn setKernelStack(stackTop: u64) void {
-    taskState.rsp0 = stackTop;
+pub fn setKernelStack(state: *DescriptorState, stackTop: u64) void {
+    state.taskState.rsp0 = stackTop;
 }

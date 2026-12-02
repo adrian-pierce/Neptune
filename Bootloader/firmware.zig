@@ -192,6 +192,7 @@ pub fn prepareMemory(memory: *boot.BootMemory) void {
     if (CPU.readCPUID(0x80000001).EDX & (1 << 20) == 0)
         fail("NX support is required");
 
+    memory.trampolineBase = allocateTrampoline();
     memory.physicalLimit = findPhysicalLimit();
     allocatePMMStorage(memory);
     memory.root = buildPageTables(memory.physicalLimit);
@@ -261,4 +262,15 @@ pub fn openBootVolume() *UEFI.protocol.File {
     const fileSystem = filesystem orelse fail("Boot filesystem unavailable");
 
     return fileSystem.openVolume() catch fail("Could not open boot volume");
+}
+
+fn allocateTrampoline() u64 {
+    var physicalAddress: u64 = 0x80000;
+    while (physicalAddress >= 0x10000) : (physicalAddress -= pageSize) {
+        if (allocatePagesAt(physicalAddress, 1)) |address| {
+            return address;
+        }
+    }
+
+    fail("Unable to allocate AP trampoline");
 }

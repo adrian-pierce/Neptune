@@ -47,6 +47,7 @@ pub const BootMemory = extern struct {
     segments: [128]KernelSegment,
     pmmBitmapBase: u64,
     pmmBitmapSize: u64,
+    trampolineBase: u64,
 };
 
 pub const memoryMagic: u64 = 0x4e45504d454d0001;
@@ -57,7 +58,7 @@ comptime {
         @compileError("BootInfo ABI changed");
     }
 
-    if (@offsetOf(BootMemory, "root") != 24 or @sizeOf(BootMemory) != 3160 or @sizeOf(BootMemory) > pageSize) {
+    if (@offsetOf(BootMemory, "root") != 24 or @sizeOf(BootMemory) != 3168 or @sizeOf(BootMemory) > pageSize) {
         @compileError("BootMemory ABI changed");
     }
 }

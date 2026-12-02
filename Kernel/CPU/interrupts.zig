@@ -150,7 +150,7 @@ fn setGate(vector: u8, handlerAddress: u64, istIndex: u3) void {
     };
 }
 
-fn loadTable() void {
+pub fn loadTable() void {
     const descriptorPointer = DescriptorPointer{
         .limit = @sizeOf(@TypeOf(interruptTable)) - 1,
         .base = @intFromPtr(&interruptTable),
