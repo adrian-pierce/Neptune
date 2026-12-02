@@ -4,6 +4,7 @@ const boot = @import("boot_info");
 const serial = @import("Runtime/serial.zig");
 const diagnostics = @import("Runtime/diagnostics.zig");
 
+const tlb = @import("CPU/tlb.zig");
 const gdt = @import("CPU/gdt.zig");
 const pic = @import("CPU/pic.zig");
 const smp = @import("CPU/smp.zig");
@@ -39,8 +40,8 @@ export fn kernelMain(info: *const boot.BootInfo, memory: *const boot.BootMemory)
 
     bootstrapProcessor.apicId = lapic.id();
     diagnostics.require(smp.init(), "SMP");
+    diagnostics.require(tlb.init(), "TLB shootdowns");
     diagnostics.require(smp.startAll(memory), "AP startup");
-    printProcessors();
 
     interrupts.enable();
     serial.write("Welcome to Neptune!\n");
@@ -56,30 +57,4 @@ fn initPlatform(info: *const boot.BootInfo, memory: *const boot.BootMemory) void
     diagnostics.require(lapic.init(madt.localAPICAddress), "Local APIC");
     diagnostics.require(ioapic.init(madt.ioapics()), "I/O APIC");
     diagnostics.require(timer.init(1000), "Timer");
-}
-
-fn printProcessors() void {
-    var buffer: [128]u8 = undefined;
-
-    for (perCPU.processors()) |*processor| {
-        serial.write(std.fmt.bufPrint(
-            &buffer,
-            "[SMP]: CPU={d}, APIC={d}, BSP={}, Online={}\n",
-            .{
-                processor.index,
-                processor.apicId,
-                processor.bootstrap,
-                perCPU.isOnline(processor),
-            },
-        ) catch unreachable);
-    }
-
-    serial.write(std.fmt.bufPrint(
-        &buffer,
-        "[SMP]: {d}/{d} processors online\n",
-        .{
-            perCPU.onlineCount(),
-            perCPU.processors().len,
-        },
-    ) catch unreachable);
 }

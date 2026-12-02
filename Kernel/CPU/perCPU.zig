@@ -10,6 +10,7 @@ pub const Processor = struct {
     bootstrap: bool = false,
     online: u32 = 0,
     kernelStackTop: usize = 0,
+    tlbAcknowledgment: u64 = 0,
     descriptors: gdt.DescriptorState = .{},
 };
 

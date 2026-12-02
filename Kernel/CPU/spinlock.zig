@@ -17,3 +17,11 @@ pub const Spinlock = struct {
         @atomicStore(u32, &self.state, 0, .release);
     }
 };
+
+pub fn interruptsEnabled() bool {
+    const flags = asm volatile ("pushfq; popq %[flags]"
+        : [flags] "=r" (-> u64),
+    );
+
+    return flags & (1 << 9) != 0;
+}
